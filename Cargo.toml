@@ -1,0 +1,57 @@
+[workspace]
+resolver = "3"
+exclude = ["spike", "plugins", "fuzz"]
+members = [
+    "crates/meltink-core",
+    "crates/meltink-storage",
+    "crates/meltink-runtime",
+    "crates/meltink-scripting",
+    "crates/meltink-scheduler",
+    "crates/meltink-test",
+    "crates/meltink-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "Apache-2.0"
+repository = "https://github.com/meltink/meltink"
+authors = ["Meltink contributors"]
+publish = false
+
+[workspace.dependencies]
+# Internal crates (path deps). Dependency direction is enforced by cargo tree;
+# see docs/31-coding-guidelines.md and draft-doc.md section 8.
+meltink-core = { path = "crates/meltink-core" }
+meltink-storage = { path = "crates/meltink-storage" }
+meltink-runtime = { path = "crates/meltink-runtime" }
+meltink-scripting = { path = "crates/meltink-scripting" }
+meltink-scheduler = { path = "crates/meltink-scheduler" }
+meltink-test = { path = "crates/meltink-test" }
+
+# External crates are added per-task, with license/audit sign-off (docs/22).
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+
+[workspace.lints.cargo]
+unused_dependencies = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = "z"

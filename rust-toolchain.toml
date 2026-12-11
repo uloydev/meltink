@@ -1,0 +1,9 @@
+# rust-toolchain.toml
+# Pinned per Spike D. Update only with an ADR (docs/24-adr-process.md).
+# Verified: host build + wasm32-wasip3 build both succeed on this toolchain.
+
+[toolchain]
+channel = "1.100.1"
+targets = ["x86_64-unknown-linux-gnu", "wasm32-wasip3"]
+components = ["rustfmt", "clippy"]
+profile = "default"

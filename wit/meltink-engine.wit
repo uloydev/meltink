@@ -1,0 +1,148 @@
+package meltink:engine@0.1.0;
+
+// Meltink engine contract. Frozen for MVP (v0.1-v0.2).
+// Normative source: draft-doc.md section 4. Change only via RFC + ADR.
+//
+// NOTE (Spike A/D finding, 2026-12-09): wasi:http@0.3.0 does not exist as a
+// published WIT package (wasi-http is still 0.2.x, sync). Guests therefore do
+// NOT import wasi:http. All outbound HTTP goes through the host-provided
+// `http` interface below, which the host implements with egress + SSRF
+// enforcement (ADR-08, ADR-10). Guests never touch sockets.
+
+interface types {
+  record item {
+    id: string,
+    idempotency-key: string,
+    content-type: string,
+    payload: list<u8>,
+    headers: list<tuple<string, string>>,
+  }
+
+  record routed-item {
+    port: string,
+    data: item,
+  }
+
+  enum error-kind { retryable, rate-limited, auth-failed, invalid-config, fatal }
+
+  record node-error {
+    kind: error-kind,
+    message: string,
+    retry-after-ms: option<u64>,
+    item-id: option<string>,
+  }
+
+  record port-spec { name: string, label: string, description: option<string> }
+
+  record node-spec {
+    id: string,
+    version: string,
+    display-name: string,
+    config-schema-json: string,
+    input-ports: list<port-spec>,
+    output-ports: list<port-spec>,
+    required-credentials: list<string>,
+    required-egress: list<string>,
+  }
+}
+
+interface credentials {
+  enum cred-error { not-found, unauthorized, refresh-failed }
+  record oauth-token { access-token: string, token-type: string, expires-at-unix: option<u64> }
+
+  // alias = the node-local key from `node.credentials`, NOT the vault alias.
+  get-secret: async func(alias: string) -> result<string, cred-error>;
+  get-oauth-token: async func(alias: string) -> result<oauth-token, cred-error>;
+}
+
+interface runtime {
+  enum log-level { debug, info, warn, error }
+  enum state-scope { execution, workflow }
+  record execution-meta { workflow-id: string, execution-id: string, node-id: string, attempt: u32 }
+
+  log: func(level: log-level, message: string, fields-json: option<string>);
+
+  // Default scope = execution-scoped. Pass scope to opt into workflow-shared (cursors).
+  get-state: async func(key: string, scope: state-scope) -> result<option<list<u8>>, string>;
+  // Returns true if written; false if rejected by the per-node state quota.
+  set-state: async func(key: string, value: list<u8>, scope: state-scope, ttl-seconds: option<u64>) -> result<bool, string>;
+}
+
+// Host-provided outbound HTTP. Replaces wasi:http for guests. The host enforces
+// the per-node egress allowlist and SSRF blocklist (ADR-08, docs/14).
+interface http {
+  record request {
+    method: string,
+    url: string,
+    headers: list<tuple<string, string>>,
+    body: option<list<u8>>,
+    timeout-ms: option<u64>,
+    max-redirects: option<u32>,
+  }
+  record response {
+    status: u16,
+    headers: list<tuple<string, string>>,
+    body: list<u8>,
+  }
+  enum http-error-kind { retryable, rate-limited, auth-failed, invalid-config, fatal, egress-denied }
+
+  record http-error {
+    kind: http-error-kind,
+    message: string,
+    retry-after-ms: option<u64>,
+  }
+
+  fetch: async func(req: request) -> result<response, http-error>;
+}
+
+// Host-evaluated JSONata. Guests pass an expression and the item as JSON text;
+// the host evaluates deterministically (ADR-09) and returns JSON text. This is
+// how per-item conditions (e.g. core/switch) run without embedding a JSONata
+// engine in every plugin (ADR-11).
+interface expr {
+  eval: func(source: string, data-json: string) -> result<string, string>;
+}
+
+interface action {
+  use types.{item, routed-item, node-error, node-spec};
+  use runtime.{execution-meta};
+
+  describe: async func() -> node-spec;
+  execute: async func(
+    meta: execution-meta,
+    config-json: list<u8>,
+    input: stream<item>,
+  ) -> result<stream<result<routed-item, node-error>>, node-error>;
+}
+
+interface trigger {
+  use types.{item, node-error, node-spec};
+  use runtime.{execution-meta};
+
+  record webhook-request { method: string, path: string, headers: list<tuple<string, string>>, body: list<u8> }
+  record webhook-response { status: u16, headers: list<tuple<string, string>>, body: list<u8> }
+
+  describe: async func() -> node-spec;
+  subscribe: async func(
+    meta: execution-meta,
+    config-json: list<u8>,
+    cancel: future<u32>,
+  ) -> result<stream<result<item, node-error>>, node-error>;
+  on-webhook: async func(
+    meta: execution-meta,
+    config-json: list<u8>,
+    req: webhook-request,
+  ) -> result<tuple<webhook-response, list<item>>, node-error>;
+}
+
+world base-capabilities {
+  import runtime;
+  import credentials;
+  import http;
+  import expr;
+  import wasi:clocks/monotonic-clock@0.3.0;
+  import wasi:clocks/system-clock@0.3.0;
+}
+
+world action-node { include base-capabilities; export action; }
+world trigger-node { include base-capabilities; export trigger; }

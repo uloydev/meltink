@@ -1,0 +1,23 @@
+# clippy.toml
+# Clippy-specific configuration. Lint *levels* (deny unwrap_used, etc.) live in
+# the workspace Cargo.toml `[workspace.lints]` block, not here. See docs/31-coding-guidelines.md.
+
+# Minimum supported Rust version. Update together with rust-toolchain.toml (Spike D).
+msrv = "1.100.1"
+
+# Tests, benches, and examples may use unwrap/panic; library targets must not
+# (enforced via workspace lints in Cargo.toml, see docs/31-coding-guidelines.md section 3).
+#
+# println!/print!/dbg! are macros, not functions, so they are covered by the
+# workspace lints print_stdout / print_stderr / dbg_macro (all set to deny),
+# not by disallowed-methods.
+
+# Functions banned in library code.
+disallowed-methods = [
+  { path = "std::thread::sleep", reason = "never block the async runtime; use tokio::time::sleep" },
+]
+
+# Types banned outright. std::sync::Mutex in async paths is a common footgun.
+disallowed-types = [
+  { path = "std::sync::Mutex", reason = "use tokio::sync::Mutex on async paths, or prove no await is held (docs/31 section 5)" },
+]

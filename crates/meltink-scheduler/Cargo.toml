@@ -1,0 +1,29 @@
+[package]
+name = "meltink-scheduler"
+description = "Streaming DAG runner and durable checkpoint runner with at-least-once delivery."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+meltink-core.workspace = true
+meltink-storage.workspace = true
+meltink-runtime.workspace = true
+meltink-scripting.workspace = true
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["time"] }
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+serde_json = "1"
+
+[lints]
+workspace = true

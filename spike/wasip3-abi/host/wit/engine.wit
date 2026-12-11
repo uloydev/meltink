@@ -1,0 +1,39 @@
+package spike:engine@0.1.0;
+
+interface types {
+  record item {
+    id: string,
+    payload: list<u8>,
+  }
+  enum error-kind { retryable, fatal }
+  record node-error {
+    kind: error-kind,
+    message: string,
+  }
+}
+
+interface action {
+  use types.{item, node-error};
+
+  execute: async func(
+    config: list<u8>,
+    input: stream<item>,
+  ) -> result<stream<result<item, node-error>>, node-error>;
+}
+
+interface trigger {
+  use types.{item, node-error};
+
+  subscribe: async func(
+    config: list<u8>,
+    cancel: future<u32>,
+  ) -> result<stream<result<item, node-error>>, node-error>;
+}
+
+world action-node {
+  export action;
+}
+
+world trigger-node {
+  export trigger;
+}

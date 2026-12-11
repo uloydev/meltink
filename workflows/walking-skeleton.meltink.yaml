@@ -1,0 +1,25 @@
+version: 1
+name: Walking Skeleton
+mode: stream
+
+trigger:
+  id: start
+  uses: core/webhook@0.1.0
+  with:
+    path: /start
+    method: POST
+
+nodes:
+  - id: log1
+    uses: core/log@0.1.0
+    from: start
+    with:
+      level: info
+      message: 'first: {{ $item.id }}'
+
+  - id: log2
+    uses: core/log@0.1.0
+    from: log1
+    with:
+      level: info
+      message: 'second: {{ $item.id }}'

@@ -1,0 +1,25 @@
+# build artifacts
+/target
+**/target
+
+# meltink runtime state
+.meltink/
+
+# studio
+**/node_modules
+studio/.svelte-kit
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# plugin build outputs
+plugins/*/target
+plugins/.shared-target

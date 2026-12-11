@@ -1,0 +1,9 @@
+version: 1
+name: dur-demo
+mode: durable
+trigger:
+  id: start
+  uses: core/webhook@0.1.0
+nodes:
+  - { id: a, uses: core/log@0.1.0, from: start, with: { level: info, message: "a" } }
+  - { id: b, uses: core/log@0.1.0, from: a, with: { level: info, message: "b" } }

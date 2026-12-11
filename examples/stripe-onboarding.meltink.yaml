@@ -1,0 +1,49 @@
+version: 1
+name: Stripe Onboarding
+mode: durable
+
+settings:
+  timeout_ms: 30000
+  default_buffer_size: 64
+  default_overflow: backpressure
+  retry_policy:
+    max_attempts: 3
+    initial_backoff_ms: 500
+    multiplier: 2.0
+    retry_on: [retryable, rate-limited]
+
+trigger:
+  id: on_checkout
+  uses: core/webhook@0.1.0
+  credentials:
+    webhook_secret: $cred.stripe_webhook_secret
+  with:
+    path: /hooks/stripe
+    method: POST
+
+nodes:
+  - id: enrich_customer
+    uses: core/http@0.1.0
+    from: on_checkout
+    credentials:
+      api_key: $cred.clearbit_key
+    egress: ["api.clearbit.com"]
+    with:
+      method: GET
+      url: 'https://api.clearbit.com/v2/people/find?email={{ $item.body.email }}'
+
+  - id: route_tier
+    uses: core/switch@0.1.0
+    from: enrich_customer
+    with:
+      cases:
+        - name: enterprise
+          when: '$item.body.company.employees >= 500'
+
+  - id: log_enterprise
+    uses: core/log@0.1.0
+    from: route_tier.enterprise
+    overflow: drop-oldest
+    with:
+      level: info
+      message: 'Enterprise signup: {{ $item.body.company.name }}'

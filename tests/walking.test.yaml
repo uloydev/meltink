@@ -1,0 +1,14 @@
+workflow: ../examples/walking-skeleton.meltink.yaml
+cases:
+  - name: passes one item through both log nodes
+    trigger_payload:
+      hello: world
+    assertions:
+      - node: log1
+        port: out
+        count: 1
+      - node: log2
+        port: out
+        count: 1
+      - node: log2
+        called: true

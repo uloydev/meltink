@@ -238,9 +238,10 @@ async fn resume(
     body: String,
 ) -> impl IntoResponse {
     // Resume is exempt from bearer auth: the path token is the capability secret.
-    let mut backend = st.backend.lock().await;
-    match backend.claim_resume(&token) {
-        Ok(ResumeOutcome::Claimed(t)) => {
+    let claim = {
+        let mut backend = st.backend.lock().await;
+        let claim = backend.claim_resume(&token);
+        if let Ok(ResumeOutcome::Claimed(t)) = &claim {
             let _ = backend.set_state(
                 StateScope::Execution,
                 &t.execution_id,
@@ -249,9 +250,65 @@ async fn resume(
                 body.as_bytes(),
                 None,
             );
+        }
+        claim
+    };
+
+    match claim {
+        Ok(ResumeOutcome::Claimed(t)) => {
+            // Continue the durable execution past the wait (fresh thread/backend).
+            let exec_id = t.execution_id.clone();
+            let db_path = st.db_path.clone();
+            let plugins_dir = st.plugins_dir.clone();
+            let project = st.project_dir.clone();
+            let events = st.events.clone();
+            let exec_for_task = exec_id.clone();
+            let res = tokio::task::spawn_blocking(move || -> anyhow::Result<&'static str> {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                let mut backend = SqliteBackend::open(&db_path)?;
+                let wf = backend
+                    .get_state(StateScope::Execution, &exec_for_task, "<exec>", "workflow")
+                    .ok()
+                    .flatten()
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .ok_or_else(|| anyhow::anyhow!("workflow name not recorded"))?;
+                let path = project.join("workflows").join(format!("{wf}.meltink.yaml"));
+                let src = std::fs::read_to_string(&path)?;
+                let graph = meltink_core::parse_workflow(&src)
+                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                let resolver = meltink_scheduler::DirResolver { plugins_dir };
+                let outcome = rt
+                    .block_on(meltink_scheduler::durable::run_durable(
+                        &graph,
+                        &resolver,
+                        meltink_runtime::host::RuntimeConfig::default(),
+                        &mut backend,
+                        &exec_for_task,
+                        Vec::new(),
+                    ))
+                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                Ok(match outcome {
+                    meltink_scheduler::durable::DurableOutcome::Completed { .. } => "completed",
+                    meltink_scheduler::durable::DurableOutcome::Waiting { .. } => "waiting",
+                })
+            })
+            .await;
+            let status = match res {
+                Ok(Ok(s)) => s,
+                _ => "failed",
+            };
+            st.executions.lock().await.insert(
+                exec_id.clone(),
+                json!({"id": exec_id, "workflow": "resumed", "status": status}),
+            );
+            let _ = events.send(
+                json!({"type":"exec.finished","executionId":exec_id,"status":status}).to_string(),
+            );
             (
                 StatusCode::OK,
-                Json(json!({"resumed": true, "executionId": t.execution_id})),
+                Json(json!({"resumed": true, "executionId": exec_id, "status": status})),
             )
                 .into_response()
         }
@@ -364,39 +421,59 @@ async fn run_workflow(
 
     // Runtime/Store and SqliteBackend are !Send; run everything on a dedicated
     // thread with its own current-thread runtime.
-    let res = tokio::task::spawn_blocking(move || -> anyhow::Result<(bool, NodeCounts)> {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        let resolver = meltink_scheduler::DirResolver { plugins_dir };
-        if graph.mode == meltink_core::Mode::Durable {
-            let mut backend = SqliteBackend::open(&db_path)?;
-            rt.block_on(meltink_scheduler::durable::run_durable(
-                &graph,
-                &resolver,
-                meltink_runtime::host::RuntimeConfig::default(),
-                &mut backend,
-                &exec2,
-                vec![item],
-            ))
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            Ok((true, Vec::new()))
-        } else {
-            let outputs = rt
-                .block_on(meltink_scheduler::run_stream(
-                    &graph,
-                    &resolver,
-                    meltink_runtime::host::RuntimeConfig::default(),
-                    vec![item],
-                ))
-                .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            let counts: Vec<(String, String, usize)> = outputs
-                .iter()
-                .map(|((node, port), items)| (node.clone(), port.clone(), items.len()))
-                .collect();
-            Ok((false, counts))
-        }
-    })
+    let res = tokio::task::spawn_blocking(
+        move || -> anyhow::Result<(bool, NodeCounts, String, Option<String>)> {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            let resolver = meltink_scheduler::DirResolver { plugins_dir };
+            if graph.mode == meltink_core::Mode::Durable {
+                let mut backend = SqliteBackend::open(&db_path)?;
+                // Persist the workflow name so the resume endpoint can continue it.
+                let _ = backend.set_state(
+                    StateScope::Execution,
+                    &exec2,
+                    "<exec>",
+                    "workflow",
+                    graph.name.as_bytes(),
+                    None,
+                );
+                let outcome = rt
+                    .block_on(meltink_scheduler::durable::run_durable(
+                        &graph,
+                        &resolver,
+                        meltink_runtime::host::RuntimeConfig::default(),
+                        &mut backend,
+                        &exec2,
+                        vec![item],
+                    ))
+                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                let (tag, token) = match outcome {
+                    meltink_scheduler::durable::DurableOutcome::Completed { .. } => {
+                        ("completed", None)
+                    }
+                    meltink_scheduler::durable::DurableOutcome::Waiting {
+                        resume_token, ..
+                    } => ("waiting", resume_token),
+                };
+                Ok((true, Vec::new(), tag.to_string(), token))
+            } else {
+                let outputs = rt
+                    .block_on(meltink_scheduler::run_stream(
+                        &graph,
+                        &resolver,
+                        meltink_runtime::host::RuntimeConfig::default(),
+                        vec![item],
+                    ))
+                    .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                let counts: Vec<(String, String, usize)> = outputs
+                    .iter()
+                    .map(|((node, port), items)| (node.clone(), port.clone(), items.len()))
+                    .collect();
+                Ok((false, counts, "completed".to_string(), None))
+            }
+        },
+    )
     .await;
 
     let status = if res.is_ok() && res.as_ref().map(|r| r.is_ok()).unwrap_or(false) {
@@ -413,10 +490,13 @@ async fn run_workflow(
         .send(json!({"type":"exec.finished","executionId":exec_id,"status":status}).to_string());
 
     match res {
-        Ok(Ok((durable, counts))) => {
+        Ok(Ok((durable, counts, outcome, token))) => {
             let mut body = json!({"executionId": exec_id});
             if durable {
-                body["outcome"] = json!("started");
+                body["outcome"] = json!(outcome);
+                if let Some(tk) = token {
+                    body["resumeToken"] = json!(tk);
+                }
             } else {
                 let total: usize = counts.iter().map(|(_, _, n)| *n).sum();
                 body["items"] = json!(total);

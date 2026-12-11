@@ -97,14 +97,74 @@ pub async fn run_durable(
         // Assemble inputs from upstream ports (already checkpointed in `outputs`).
         let inputs = crate::assemble_inputs_for(graph, node, &outputs)?;
 
-        // core/wait is a host builtin: park, do not execute a wasm plugin.
+        // core/wait is a host builtin: park, or continue if already fired.
         if node.uses.starts_with("core/wait") {
-            let (wake_at_ms, resume_token) = park_wait(node, backend, execution_id)?;
-            return Ok(DurableOutcome::Waiting {
-                node: node.id.clone(),
-                wake_at_ms,
-                resume_token,
-            });
+            let existing =
+                backend
+                    .timer_for(execution_id, &node.id)
+                    .map_err(|e| SchedulerError::Node {
+                        node: node.id.clone(),
+                        source: meltink_runtime::RuntimeError::Node(format!("storage: {e}")),
+                    })?;
+            match existing {
+                Some((_timer, state)) if state == "fired" => {
+                    // Resumed: emit the resume payload (or an empty item) on "out".
+                    let payload = backend
+                        .get_state(
+                            StateScope::Execution,
+                            execution_id,
+                            &node.id,
+                            "resume_payload",
+                        )
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    let item = Item {
+                        id: format!("{}-resume", node.id),
+                        idempotency_key: format!("{}-resume", node.id),
+                        content_type: "application/json".into(),
+                        payload,
+                        headers: Vec::new(),
+                    };
+                    backend
+                        .put_checkpoint(&Checkpoint {
+                            execution_id: execution_id.to_string(),
+                            node_id: node.id.clone(),
+                            port: "out".into(),
+                            item_id: item.id.clone(),
+                            idempotency_key: item.idempotency_key.clone(),
+                            content_type: item.content_type.clone(),
+                            payload: item.payload.clone(),
+                            headers_json: "[]".into(),
+                        })
+                        .map_err(|e| SchedulerError::Node {
+                            node: node.id.clone(),
+                            source: meltink_runtime::RuntimeError::Node(format!("storage: {e}")),
+                        })?;
+                    outputs
+                        .entry((node.id.clone(), "out".into()))
+                        .or_default()
+                        .push(item);
+                    boundaries += 1;
+                    continue;
+                }
+                Some((timer, _)) => {
+                    // Already parked on a pending timer.
+                    return Ok(DurableOutcome::Waiting {
+                        node: node.id.clone(),
+                        wake_at_ms: timer.wake_at,
+                        resume_token: timer.resume_token,
+                    });
+                }
+                None => {
+                    let (wake_at_ms, resume_token) = park_wait(node, backend, execution_id)?;
+                    return Ok(DurableOutcome::Waiting {
+                        node: node.id.clone(),
+                        wake_at_ms,
+                        resume_token,
+                    });
+                }
+            }
         }
 
         let wasm = resolver

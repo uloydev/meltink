@@ -136,8 +136,10 @@ green as of the last commit; regenerate with the commands in §1.
 
 ### Not yet proven (honest gaps)
 
-- `kill -9` crash matrix (`PROOF.md` §3) — durable loop exists and resumes, but
-  the fault-injection chaos harness is not built.
+- `kill -9` mid-execution crash matrix — the *parked-wait* crash case is proven
+  by `proof/chaos/resume.sh` (kill -9 → restart → resume → completion). The
+  broader crash-point matrix (crash between checkpoint and dispatch/ack) has
+  unit coverage but not per-point fault injection.
 - Canvas sync < 15 ms p95 — Studio renders + WS works; no latency benchmark yet.
 - Idle RSS < 30 MB and binary < 25 MB — not measured (release build pending).
 - Live payload tap / per-node status in Studio — execution events exist; UI wiring pending.
@@ -182,3 +184,19 @@ human launch tasks; T13.1 buffer), 1 blocked (S0.7 human demand test).
 **Everything automatable for v0.1 core is implemented and verified.** Remaining
 items are either optional P2 UI polish, breadth (more nodes), or human/external
 tasks (demo video, launch posts, design-partner outreach) that require a person.
+
+
+## 14. Crash chaos (hero proof)
+
+`proof/chaos/resume.sh` (run it): starts a server, runs a durable workflow that
+parks on `core/wait`, **kill -9**s the server, restarts against the same SQLite
+DB, and resumes via the capability URL.
+
+```
+PASS: durable wait survived kill -9 and resumed to completion; token single-use.
+```
+
+Asserted: parked outcome `waiting` + resume token issued; process killed with
+SIGKILL; on restart `POST /api/resume/<token>` → `status: completed`; execution
+record `completed`; replaying the token → `409`. Unit test
+`wait_continuation_completes_after_resume` mirrors it in-process.

@@ -1,0 +1,10 @@
+version: 1
+name: durable-approval
+mode: durable
+trigger:
+  id: request
+  uses: core/webhook@0.1.0
+nodes:
+  - { id: log_request, uses: core/log@0.1.0, from: request, with: { level: info, message: "request received" } }
+  - { id: wait_approval, uses: core/wait@0.1.0, from: log_request, with: { webhook: {} } }
+  - { id: log_approved, uses: core/log@0.1.0, from: wait_approval, with: { level: info, message: "approved" } }

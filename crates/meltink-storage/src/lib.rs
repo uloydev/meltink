@@ -289,6 +289,26 @@ impl SqliteBackend {
         Ok(())
     }
 
+    /// Fetch the timer for an (execution, node) pair with its state, if any.
+    ///
+    /// # Errors
+    /// Returns [`StorageError::Sqlite`] on failure.
+    pub fn timer_for(
+        &self,
+        execution_id: &str,
+        node_id: &str,
+    ) -> Result<Option<(Timer, String)>, StorageError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, execution_id, node_id, wake_at, resume_token, state FROM timers
+                 WHERE execution_id = ?1 AND node_id = ?2",
+                params![execution_id, node_id],
+                |r| Ok((map_timer(r)?, r.get::<_, String>(5)?)),
+            )
+            .optional()?)
+    }
+
     /// Atomically claim the earliest due timer (pending -> fired).
     ///
     /// # Errors

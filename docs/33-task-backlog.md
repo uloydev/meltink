@@ -129,7 +129,7 @@ Status: Draft. Owner: PM. Source of truth for work items. Mirrors `30-implementa
 | ID | Pri | Task | Owner | Depends | Status | Acceptance |
 | --- | --- | --- | --- | --- | --- | --- |
 | T7.1 | P0 | Checkpoint/dispatch/ack loop | TL | M6 | done | boundaries checkpointed + acked (durable tests) |
-| T7.2 | P0 | Resume protocol on startup | TL | T7.1 | done | resume skips completed nodes (durable tests) |
+| T7.2 | P0 | Resume protocol (parked waits + skip done) | TL | T7.1 | done | continuation past wait; proof/chaos/resume.sh kill -9 PASS |
 | T7.3 | P0 | `core/wait` builtin (duration + webhook barrier) | TL | T7.1 | done | parks, writes timer, 128-bit token |
 | T7.4 | P0 | `POST /api/resume/<token>` ingress | done | claim_resume + POST /api/resume/{token}; 409 on replay |
 | T7.5 | P0 | Idempotency end-to-end | done | durable tests: boundaries checkpointed, resume skips, token once |

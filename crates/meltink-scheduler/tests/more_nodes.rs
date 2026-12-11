@@ -170,3 +170,60 @@ nodes:
     assert_eq!(items[0].content_type, "text/plain");
     assert_eq!(items[0].payload, b"\"fixed\"".to_vec());
 }
+
+#[tokio::test]
+async fn csv_splits_rows() {
+    if !have("core/csv@0.1.0") {
+        eprintln!("skip");
+        return;
+    }
+    let wf = r#"
+version: 1
+name: csvn
+mode: stream
+trigger: { id: start, uses: core/webhook@0.1.0 }
+nodes:
+  - { id: c, uses: core/csv@0.1.0, from: start, with: {} }
+"#;
+    let g = meltink_core::parse_workflow(wf).unwrap();
+    let r = DirResolver {
+        plugins_dir: default_plugins_dir(),
+    };
+    let mut it = item("a", "name,city\nAda,London\nGrace,NYC");
+    it.content_type = "text/csv".into();
+    let out = run_stream(&g, &r, RuntimeConfig::default(), vec![it])
+        .await
+        .unwrap();
+    let items = out.get(&("c".to_string(), "out".to_string())).unwrap();
+    assert_eq!(items.len(), 2, "two data rows");
+    let row0: serde_json::Value = serde_json::from_slice(&items[0].payload).unwrap();
+    assert_eq!(row0["name"], serde_json::json!("Ada"));
+    assert_eq!(row0["city"], serde_json::json!("London"));
+}
+
+#[tokio::test]
+async fn text_uppercases() {
+    if !have("core/text@0.1.0") {
+        eprintln!("skip");
+        return;
+    }
+    let wf = r#"
+version: 1
+name: textn
+mode: stream
+trigger: { id: start, uses: core/webhook@0.1.0 }
+nodes:
+  - { id: t, uses: core/text@0.1.0, from: start, with: { op: upper } }
+"#;
+    let g = meltink_core::parse_workflow(wf).unwrap();
+    let r = DirResolver {
+        plugins_dir: default_plugins_dir(),
+    };
+    let mut it = item("a", "hello");
+    it.content_type = "text/plain".into();
+    let out = run_stream(&g, &r, RuntimeConfig::default(), vec![it])
+        .await
+        .unwrap();
+    let items = out.get(&("t".to_string(), "out".to_string())).unwrap();
+    assert_eq!(items[0].payload, b"HELLO".to_vec());
+}

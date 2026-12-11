@@ -43,7 +43,7 @@ done
 | Durable mode (SQLite checkpoints, resume, wait) | done (core) |
 | HTTP server (`serve`/`dev`): REST + WS + embedded Studio | done |
 | Studio canvas (Svelte Flow): render + live graph updates | done (read-only) |
-| Launch nodes | 15 (log, switch, http, code-js, json, emit, template, dedupe, filter, delay, assert, set, slack, discord, llm) |
+| Launch nodes | 20 (log, switch, http, code-js, json, emit, template, dedupe, filter, delay, assert, set, slack, discord, llm, csv, text, embeddings, vector-upsert, rate-limit) |
 | Two-way canvas editing (LogicPatch write-back + rev-conflict) | done (core); inspector form pending |
 
 ## Layout

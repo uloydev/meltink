@@ -207,7 +207,10 @@ nodes:
 
 #[tokio::test]
 async fn wait_continuation_completes_after_resume() {
-    if !built() { eprintln!("skipping: node-log wasm not built"); return; }
+    if !built() {
+        eprintln!("skipping: node-log wasm not built");
+        return;
+    }
     let wf = r#"
 version: 1
 name: durcont
@@ -219,17 +222,62 @@ nodes:
   - { id: b, uses: core/log@0.1.0, from: w, with: { level: info, message: "b" } }
 "#;
     let graph = meltink_core::parse_workflow(wf).unwrap();
-    let resolver = DirResolver { plugins_dir: default_plugins_dir() };
+    let resolver = DirResolver {
+        plugins_dir: default_plugins_dir(),
+    };
     let mut backend = SqliteBackend::open_in_memory().unwrap();
-    let item = Item { id: "i".into(), idempotency_key: "i".into(), content_type: "application/json".into(), payload: b"{}".to_vec(), headers: vec![] };
+    let item = Item {
+        id: "i".into(),
+        idempotency_key: "i".into(),
+        content_type: "application/json".into(),
+        payload: b"{}".to_vec(),
+        headers: vec![],
+    };
 
     // First run parks at the wait.
-    let first = run_durable(&graph, &resolver, RuntimeConfig::default(), &mut backend, "exec-cont", vec![item]).await.unwrap();
-    let token = match first { DurableOutcome::Waiting { resume_token, .. } => resume_token.unwrap(), _ => panic!("expected Waiting") };
+    let first = run_durable(
+        &graph,
+        &resolver,
+        RuntimeConfig::default(),
+        &mut backend,
+        "exec-cont",
+        vec![item],
+    )
+    .await
+    .unwrap();
+    let token = match first {
+        DurableOutcome::Waiting { resume_token, .. } => resume_token.unwrap(),
+        _ => panic!("expected Waiting"),
+    };
 
     // Claim the token, set the resume payload, re-run: it should continue to b.
-    assert!(matches!(backend.claim_resume(&token).unwrap(), meltink_storage::ResumeOutcome::Claimed(_)));
-    backend.set_state(meltink_storage::StateScope::Execution, "exec-cont", "w", "resume_payload", br#"{"approved":true}"#, None).unwrap();
-    let second = run_durable(&graph, &resolver, RuntimeConfig::default(), &mut backend, "exec-cont", Vec::new()).await.unwrap();
-    assert_eq!(second, DurableOutcome::Completed { boundaries: 2 }, "should run wait-continuation + b");
+    assert!(matches!(
+        backend.claim_resume(&token).unwrap(),
+        meltink_storage::ResumeOutcome::Claimed(_)
+    ));
+    backend
+        .set_state(
+            meltink_storage::StateScope::Execution,
+            "exec-cont",
+            "w",
+            "resume_payload",
+            br#"{"approved":true}"#,
+            None,
+        )
+        .unwrap();
+    let second = run_durable(
+        &graph,
+        &resolver,
+        RuntimeConfig::default(),
+        &mut backend,
+        "exec-cont",
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        second,
+        DurableOutcome::Completed { boundaries: 2 },
+        "should run wait-continuation + b"
+    );
 }

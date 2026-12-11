@@ -104,7 +104,7 @@ Status: Draft. Owner: PM. Source of truth for work items. Mirrors `30-implementa
 | T5.1 | P1 | Fuzz validator | TL | T1.4 | done | fuzz/parse.rs target (cargo-fuzz) |
 | T5.2 | P0 | Security tests: SSRF, egress, HMAC replay | TL | T2.5, T2.6, T3.4 | done | tests/security.rs + security_webhook.rs (6 tests) |
 | T5.3 | P1 | Perf benchmarks | TL | M4 | done | criterion parse+validate bench (benches/parse.rs) |
-| T5.4 | P0 | Launch node set (25-30 built-ins) | TL | M3 | doing | 15 nodes: log/switch/http/code-js/json/emit/template/dedupe/filter/delay/assert/set/slack/discord/llm |
+| T5.4 | P0 | Launch node set (25-30 built-ins) | TL | M3 | doing | 20 nodes: log/switch/http/code-js/json/emit/template/dedupe/filter/delay/assert/set/slack/discord/llm/csv/text/embeddings/vector-upsert/rate-limit |
 | T5.5 | P0 | v0.1 docs: quickstart, node ref | TL | all | done | README.md quickstart + node status table |
 
 **v0.1 EXIT:** 5-node workflow via `meltink run`; 10 fixtures <100ms; mid-stream error reported failed; `PROOF.md` green for stream claims.

@@ -91,6 +91,11 @@ impl PluginResolver for DirResolver {
             "core/discord" => ("node-discord", "node_discord.wasm"),
             "core/llm" => ("node-llm", "node_llm.wasm"),
             "core/set" => ("node-set", "node_set.wasm"),
+            "core/csv" => ("node-csv", "node_csv.wasm"),
+            "core/text" => ("node-text", "node_text.wasm"),
+            "core/embeddings" => ("node-embeddings", "node_embeddings.wasm"),
+            "core/vector-upsert" => ("node-vector-upsert", "node_vector_upsert.wasm"),
+            "core/rate-limit" => ("node-rate-limit", "node_rate_limit.wasm"),
             _ => return None,
         };
         let per = self
